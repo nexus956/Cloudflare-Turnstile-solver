@@ -19,6 +19,11 @@ const POOL_SIZE = parseInt(getArg(['--pool', '-p'], process.env.POOL_SIZE, '5'),
 const TIMEOUT = 30;
 const HEADLESS = getArg('--headless', process.env.HEADLESS, 'false') === 'true';
 
+// Backpressure: cap concurrent solves to prevent CPU-starvation collapse under bursts.
+// While busy -> 429 {retry:true}; clients retry. Measured healthy ceiling on 8 vCPU: 16 headful.
+const MAX_ACTIVE = parseInt(getArg(['--max-active'], process.env.MAX_ACTIVE, HEADLESS ? '20' : '16'), 10);
+let activeSolves = 0;
+
 const HTML_UI = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -532,14 +537,20 @@ app.get('/solve', async (req, res) => {
     const { url, sitekey, timeout, action, cdata } = req.query;
     if (!url) return res.status(400).json({ success: false, err: 'missing url' });
     if (!sitekey) return res.status(400).json({ success: false, err: 'missing sitekey' });
+    if (activeSolves >= MAX_ACTIVE) {
+        return res.status(429).json({ success: false, err: 'server busy', retry: true });
+    }
+    activeSolves++;
     try {
         res.json(await solve(url, sitekey, timeout ? parseFloat(timeout) : TIMEOUT, action || undefined, cdata || undefined));
     } catch (e) {
         res.status(500).json({ success: false, err: e.message });
+    } finally {
+        activeSolves--;
     }
 });
 
-app.get('/health', (req, res) => res.json({ ok: true, pool: ctxPool.length }));
+app.get('/health', (req, res) => res.json({ ok: true, pool: ctxPool.length, active: activeSolves, maxActive: MAX_ACTIVE }));
 
 async function main() {
     const exePath = findPatchrightExe();
