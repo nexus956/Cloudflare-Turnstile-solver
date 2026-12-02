@@ -45,7 +45,7 @@ You can configure the server via **CLI Flags**, **Environment Variables**, or **
 
 ### 1. CLI Flags
 ```bash
-node Turnstile_Solver.js --pool 10 --port 6767
+node Turnstile_Solver.js --pool 10 --port 6767 --max-active 16
 ./start.sh --pool 10
 ```
 
@@ -55,6 +55,7 @@ node Turnstile_Solver.js --pool 10 --port 6767
 | `PORT` | `6767` | Port for the Express server to listen on |
 | `POOL_SIZE` | `5` | Number of pre-warmed browser contexts in memory |
 | `HEADLESS` | `false` | Set to `true` to force headless mode (default: false / headless OFF) |
+| `MAX_ACTIVE` | `16` (headful) / `20` (headless) | Max concurrent solves. While busy, `/solve` returns `429 {retry:true}` — clients should retry |
 
 ### 3. PM2 Ecosystem File
 Edit `POOL_SIZE` or `PORT` directly in `ecosystem.config.js`.
@@ -69,6 +70,10 @@ Edit `POOL_SIZE` or `PORT` directly in `ecosystem.config.js`.
 - `url` (required): The target URL where the Turnstile challenge is used.
 - `sitekey` (required): The Cloudflare Turnstile site key (`0x4AAAAAA...`).
 - `timeout` (optional): Maximum seconds to wait (default: `30`).
+- `action` (optional): Turnstile action name to bind into the widget.
+- `cdata` (optional): Custom data string returned with the token.
+
+**Note:** When all solve slots are busy (`MAX_ACTIVE` reached), the endpoint answers `429` with `{"success": false, "err": "server busy", "retry": true}` — wait ~1s and retry the same request.
 
 **Example Request:**
 ```bash
@@ -89,7 +94,7 @@ curl -s "http://localhost:6767/solve?url=https://dashboard.proxyscrape.com/v2/lo
 curl -s http://localhost:6767/health
 ```
 ```json
-{"ok": true, "pool": 5}
+{"ok": true, "pool": 5, "active": 0, "maxActive": 16}
 ```
 
 ---
