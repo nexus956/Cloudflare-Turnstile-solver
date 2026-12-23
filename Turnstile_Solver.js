@@ -310,6 +310,9 @@ const HTML_UI = `<!DOCTYPE html>
         <div class="ep">
             <span>GET /solve?url=&lt;url&gt;&sitekey=&lt;key&gt;&action=&lt;action&gt;</span>
         </div>
+        <div class="ep">
+            <span>GET /inspect?url=&lt;url&gt; &middot; /solve auto-detects the sitekey if omitted</span>
+        </div>
     </div>
 
     <script>
@@ -529,24 +532,178 @@ async function solve(siteUrl, siteKey, timeout = TIMEOUT, action, cData) {
     }
 }
 
+// ---------- inspection: which kind of Turnstile does a site use? ----------
+
+// The challenge iframe's window._cf_chl_opt has obfuscated key names,
+// but the values we care about are readable strings.
+function pickOptValues(dump) {
+    return {
+        type: (dump.match(/"(managed|non-interactive|invisible)"/) || [])[1] || null,
+        size: (dump.match(/"(normal|flexible|compact)"/) || [])[1] || null,
+        theme: (dump.match(/"(auto|light|dark)"/) || [])[1] || null
+    };
+}
+
+async function readFrameOpt(frame) {
+    try {
+        return pickOptValues(await frame.evaluate(() => JSON.stringify(window._cf_chl_opt || {})));
+    } catch {
+        return {};
+    }
+}
+
+// Render the widget on its real origin (route-intercepted, like solve()) and
+// read the widget type straight out of the challenge iframe's config.
+// This works even when the site itself sits behind a Cloudflare edge
+// challenge, because the intercepted page load never leaves the browser.
+async function probeWidgetType(target, siteKey, budgetMs = 25000) {
+    const t0 = Date.now();
+    const ctx = await grabCtx();
+    const pg = await ctx.newPage();
+    try {
+        await pg.route(target, r => r.fulfill({ body: buildPage(siteKey), status: 200, contentType: 'text/html' }));
+        await pg.goto(target, { waitUntil: 'domcontentloaded', timeout: 15000 });
+        while (Date.now() - t0 < budgetMs) {
+            for (const f of pg.frames()) {
+                if (f.url().includes('challenges.cloudflare.com') && f.url().includes(siteKey)) {
+                    const v = await readFrameOpt(f);
+                    if (v.type) return { ok: true, ms: Date.now() - t0, ...v };
+                }
+            }
+            await pg.waitForTimeout(300);
+        }
+        return { ok: false, err: 'probe timeout', ms: Date.now() - t0 };
+    } catch (e) {
+        return { ok: false, err: e.message, ms: Date.now() - t0 };
+    } finally {
+        await pg.close().catch(() => {});
+        await dropCtx(ctx);
+    }
+}
+
+// Best-effort sitekey discovery for /solve when the caller does not know it.
+async function findSitekey(target) {
+    const ctx = await grabCtx();
+    try {
+        const resp = await ctx.request.get(target, { timeout: 15000 });
+        const html = await resp.text();
+        const m = html.match(/0x4AAAA[A-Za-z0-9_-]+/);
+        return m ? m[0] : null;
+    } catch {
+        return null;
+    } finally {
+        await dropCtx(ctx);
+    }
+}
+
+const INSPECT_MAX_KEYS = 3;
+
+async function inspect(siteUrl) {
+    const t0 = Date.now();
+    let target = siteUrl.trim();
+    if (!/^https?:\/\//i.test(target)) target = 'https://' + target;
+    const ctx = await grabCtx();
+    const pg = await ctx.newPage();
+    const out = { ok: true, url: target, http: null, edgeChallenge: null, turnstile: [], hcaptcha: null, recaptcha: null, ms: 0 };
+    const keys = new Set();
+
+    try {
+        try {
+            const resp = await pg.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
+            out.http = resp ? resp.status() : null;
+            await pg.waitForTimeout(4000);
+        } catch {}
+
+        // Cloudflare edge interstitial ("Just a moment...")?
+        for (const f of pg.frames()) {
+            if (f.url().includes('challenges.cloudflare.com')) {
+                const v = await readFrameOpt(f);
+                out.edgeChallenge = {
+                    sitekey: (f.url().match(/0x[0-9A-Za-z_-]+/) || [])[0] || null,
+                    ...v
+                };
+                break;
+            }
+        }
+
+        // Census of captcha widgets on the (possibly challenged) page.
+        let census = { turnstile: [], hcaptcha: [], recaptcha: [], hcaptchaScript: false, recaptchaScript: false };
+        try {
+            census = await pg.evaluate(() => {
+                const html = document.documentElement.innerHTML;
+                const attr = sel => [...document.querySelectorAll(sel)].map(e => e.getAttribute('data-sitekey')).filter(Boolean);
+                return {
+                    turnstile: [...new Set([...attr('.cf-turnstile[data-sitekey]'), ...(html.match(/0x4AAAA[A-Za-z0-9_-]+/g) || [])])],
+                    hcaptcha: [...new Set(attr('.h-captcha[data-sitekey]'))],
+                    recaptcha: [...new Set([...attr('.g-recaptcha[data-sitekey]'), ...attr('.grecaptcha[data-sitekey]')])],
+                    hcaptchaScript: html.includes('hcaptcha.com/1/api.js'),
+                    recaptchaScript: /https?:\/\/(www\.)?(google\.com|recaptcha\.net)\/recaptcha\/(api|enterprise)/.test(html)
+                };
+            });
+        } catch {}
+
+        for (const k of (census.turnstile || []).slice(0, INSPECT_MAX_KEYS)) keys.add(k);
+
+        if ((out.http === 403 || out.http === 503) && out.edgeChallenge) {
+            out.blockedByEdge = true;
+            if (!keys.size) out.note = 'page is behind a Cloudflare edge challenge; form widgets are not reachable from this IP — probe a specific page or clear the interstitial first';
+        }
+
+        // Probe each sitekey on its real origin for the widget type.
+        for (const k of keys) {
+            out.turnstile.push({ sitekey: k, ...(await probeWidgetType(target, k)) });
+        }
+
+        if ((census.hcaptcha || []).length || census.hcaptchaScript) out.hcaptcha = { present: true, sitekeys: census.hcaptcha };
+        if ((census.recaptcha || []).length || census.recaptchaScript) out.recaptcha = { present: true, sitekeys: census.recaptcha };
+    } catch (e) {
+        out.ok = false;
+        out.err = e.message;
+    } finally {
+        await pg.close().catch(() => {});
+        await dropCtx(ctx);
+        out.ms = Date.now() - t0;
+    }
+    return out;
+}
+
 const app = express();
 
 app.get('/', (req, res) => res.send(HTML_UI));
 
 app.get('/solve', async (req, res) => {
-    const { url, sitekey, timeout, action, cdata } = req.query;
+    const { url, timeout, action, cdata } = req.query;
+    let { sitekey } = req.query;
     if (!url) return res.status(400).json({ success: false, err: 'missing url' });
-    if (!sitekey) return res.status(400).json({ success: false, err: 'missing sitekey' });
     if (activeSolves >= MAX_ACTIVE) {
         return res.status(429).json({ success: false, err: 'server busy', retry: true });
     }
     activeSolves++;
     try {
-        res.json(await solve(url, sitekey, timeout ? parseFloat(timeout) : TIMEOUT, action || undefined, cdata || undefined));
+        let autoKey = null;
+        if (!sitekey) {
+            // No sitekey given: try to find one on the page itself.
+            autoKey = await findSitekey(url);
+            if (!autoKey) return res.status(400).json({ success: false, err: 'missing sitekey (none found on the page)' });
+            sitekey = autoKey;
+        }
+        const r = await solve(url, sitekey, timeout ? parseFloat(timeout) : TIMEOUT, action || undefined, cdata || undefined);
+        if (autoKey) r.sitekey = autoKey;
+        res.json(r);
     } catch (e) {
         res.status(500).json({ success: false, err: e.message });
     } finally {
         activeSolves--;
+    }
+});
+
+app.get('/inspect', async (req, res) => {
+    const { url } = req.query;
+    if (!url) return res.status(400).json({ ok: false, err: 'missing url' });
+    try {
+        res.json(await inspect(url));
+    } catch (e) {
+        res.status(500).json({ ok: false, err: e.message });
     }
 });
 
@@ -578,7 +735,8 @@ async function main() {
 
     app.listen(PORT, '0.0.0.0', () => {
         console.log(`[INFO] Server running at http://0.0.0.0:${PORT}`);
-        console.log(`       GET http://localhost:${PORT}/solve?url=<site>&sitekey=<key>`);
+        console.log(`       GET http://localhost:${PORT}/solve?url=<site>&sitekey=<key>   (sitekey optional — auto-detected)`);
+        console.log(`       GET http://localhost:${PORT}/inspect?url=<site>                 (widget type census)`);
     });
 }
 
