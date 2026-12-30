@@ -1,0 +1,11 @@
+target/
+.DS_Store
+.env
+.env.*
+*.orig
+*.rej
+.vscode/
+.idea/
+*.node
+__pycache__/
+*.whl
