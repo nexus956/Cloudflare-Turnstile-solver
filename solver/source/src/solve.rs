@@ -335,7 +335,7 @@ fn stop_if_halted(started: Instant) -> Result<(), Error> {
   }
 }
 
-const DEFAULT_V8_FLAGS: &str = "--no-turbofan --single-threaded-gc --min-semi-space-size=32 --max-semi-space-size=32 --initial-old-space-size=128 --js-iterator-includes --js-iterator-join --js-joint-iteration";
+const DEFAULT_V8_FLAGS: &str = "--no-turbofan --no-lazy --single-threaded-gc --min-semi-space-size=32 --max-semi-space-size=32 --initial-old-space-size=256 --js-iterator-includes --js-iterator-join --js-joint-iteration";
 
 fn initialise_engine(flags: Option<&str>) {
   static READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();

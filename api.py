@@ -26,6 +26,7 @@ POOL_SIZE = int(os.environ.get("POOL_SIZE", 4))
 POOL_TTL = float(os.environ.get("POOL_TTL", 240))
 POOL_MAX_KEYS = int(os.environ.get("POOL_MAX_KEYS", 32))
 POOL_WORKERS = int(os.environ.get("POOL_WORKERS", 2))
+V8_FLAGS = os.environ.get("V8_FLAGS", "--no-lazy --initial-old-space-size=256")
 
 _active = 0
 _active_lock = threading.Lock()
@@ -146,7 +147,7 @@ def _solve(url: str, sitekey: str, proxy: str = "", action: str = "",
         if background:
             cmd = ["nice", "-n", "10"] + cmd
         if batch:
-            cmd += ["--v8-flags", ""]
+            cmd += ["--v8-flags", V8_FLAGS]
         if action:
             cmd += ["--action", action]
         if cdata:

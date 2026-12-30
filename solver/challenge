@@ -12,6 +12,6 @@ for arg in "$@"; do
   fi
 done
 if [ "$has_flags" = 0 ]; then
-  exec "$DIR/challenge.bin" "$@" --v8-flags "--turbofan --no-lazy --invocation-count-for-turbofan=100"
+  exec "$DIR/challenge.bin" "$@" --v8-flags "--no-lazy --initial-old-space-size=256"
 fi
 exec "$DIR/challenge.bin" "$@"

@@ -90,9 +90,12 @@ background solves, paused while request-path solves are active so fresh
 requests keep full CPU). A pooled `/solve`, `/token`, or `/tokens` response returns
 immediately with `time: 0.0`; each token is handed out once and discarded after
 `POOL_TTL` seconds (default 240, below Turnstile's ~300s TTL). Set
-`POOL_SIZE=0` to disable pooling and solve every call fresh. API solves use
-the default no-Turbofan V8 flags for higher CPU efficiency under concurrency;
-the CLI launcher keeps Turbofan for lowest single-solve latency.
+`POOL_SIZE=0` to disable pooling and solve every call fresh. API and CLI solves
+both run V8 with `--no-turbofan --no-lazy --initial-old-space-size=256`
+(API: `V8_FLAGS` env; CLI: `--v8-flags`). On the 4-core test box this cut JS
+busy time from ~3.9s to ~3.0s and single-solve wall from ~4.8s to ~4.0s;
+concurrent n=4 dropped from 14.1s to 10.6s wall. The old Turbofan launcher
+flags were slower for this challenge script on 4 cores.
 
 Optional params:
 
