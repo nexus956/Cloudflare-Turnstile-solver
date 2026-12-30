@@ -173,13 +173,16 @@ cf-solve <url> [--wait seconds] [--machine directory] [--proxy url]
 
 ## Numbers
 
-Measured on this repo's Linux x86_64 test box (one IP, idle):
+Measured on this repo's Linux x86_64 test box (4 cores, one IP, idle):
 
 | Scenario | Wall time |
 |---|---|
-| Widget by sitekey (`--sitekey`, `--json`) | 2.7–2.9s |
+| Widget by sitekey (`--sitekey`, `--json`, single) | 2.8–3.2s |
 | Challenge page (checkbox clicked) | ~3.4s |
-| Batch of 2 widgets via `/tokens` | ~3.1s total |
+| `POST /tokens` n=8, MAX_ACTIVE=4 | 8.55s total, 8/8 |
+| 50 tokens via API (32 + 18 batches) | 53.12s total, 50/50 |
+| 1-minute sustained API run | 56 tokens in 56.39s = ~59.6 CPM |
+| Pooled `/token` hit | ~1 ms (`time: 0.0`) |
 
 Reference benchmarks, five consecutive runs on an eight-core Apple M3:
 
