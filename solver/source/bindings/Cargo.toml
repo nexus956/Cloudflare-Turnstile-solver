@@ -1,0 +1,12 @@
+[workspace]
+members = ["core", "node", "python"]
+resolver = "3"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = "symbols"
+debug = false
+incremental = false

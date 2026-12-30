@@ -1,0 +1,13 @@
+[package]
+name = "solver-python"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+solver-bindings-core = { path = "../core" }
