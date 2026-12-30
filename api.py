@@ -25,6 +25,7 @@ MAX_BATCH = 32
 POOL_SIZE = int(os.environ.get("POOL_SIZE", 4))
 POOL_TTL = float(os.environ.get("POOL_TTL", 240))
 POOL_MAX_KEYS = int(os.environ.get("POOL_MAX_KEYS", 32))
+POOL_WORKERS = int(os.environ.get("POOL_WORKERS", 2))
 
 _active = 0
 _active_lock = threading.Lock()
@@ -35,7 +36,7 @@ _executor = ThreadPoolExecutor(max_workers=MAX_ACTIVE)
 _pool = {}
 _pool_lock = threading.Lock()
 _pool_filling = {}
-_pool_executor = ThreadPoolExecutor(max_workers=1)
+_pool_executor = ThreadPoolExecutor(max_workers=max(1, min(POOL_WORKERS, MAX_ACTIVE)))
 
 
 def _pool_key(url: str, sitekey: str, params: dict) -> tuple:

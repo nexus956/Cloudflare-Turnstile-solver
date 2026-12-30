@@ -85,9 +85,9 @@ curl -s http://localhost:6767/health
 
 With `POOL_SIZE` > 0 (default 4), the API keeps up to `POOL_SIZE` pre-minted
 single-use tokens per distinct `(origin, sitekey, action, cdata, proxy,
-country, synthetic)` key in a background refill (one niced background solve,
-paused while request-path solves are active so fresh requests keep full CPU).
-A pooled `/solve`, `/token`, or `/tokens` response returns
+country, synthetic)` key in a background refill (`POOL_WORKERS` niced
+background solves, paused while request-path solves are active so fresh
+requests keep full CPU). A pooled `/solve`, `/token`, or `/tokens` response returns
 immediately with `time: 0.0`; each token is handed out once and discarded after
 `POOL_TTL` seconds (default 240, below Turnstile's ~300s TTL). Set
 `POOL_SIZE=0` to disable pooling and solve every call fresh.
@@ -251,6 +251,7 @@ and replace `solver/challenge`.
 | `POOL_SIZE` | 4 | pre-minted single-use tokens kept per parameter key; `0` disables pooling |
 | `POOL_TTL` | 240 | seconds a pooled token may be reused after minting |
 | `POOL_MAX_KEYS` | 32 | cap on distinct pooled parameter keys |
+| `POOL_WORKERS` | 2 | concurrent niced background refill solves |
 
 `--proxy` per request takes `http://`, `https://`, `socks5://`, `socks5h://`
 with credentials in the URL.
