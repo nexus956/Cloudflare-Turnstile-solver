@@ -30,6 +30,7 @@ POOL_WORKERS = int(os.environ.get("POOL_WORKERS", 2))
 _active = 0
 _active_lock = threading.Lock()
 _request_active = 0
+_background_active = 0
 _request_lock = threading.Lock()
 _slots = threading.BoundedSemaphore(MAX_ACTIVE)
 _executor = ThreadPoolExecutor(max_workers=MAX_ACTIVE)
@@ -89,19 +90,21 @@ def _pool_refill(key: tuple, url: str, sitekey: str, params: dict):
         _pool_filling[key] = inflight + want
 
     def work():
+        global _background_active
         try:
             while True:
                 with _request_lock:
-                    if _request_active == 0:
+                    if _request_active + _background_active < MAX_ACTIVE - 1:
+                        _background_active += 1
                         break
-                time.sleep(0.2)
-            time.sleep(0.5)
-            with _request_lock:
-                if _request_active > 0:
-                    return
-            result = _solve(url, sitekey, background=True, batch=True, **params)
-            if result.get("success"):
-                _pool_put(key, result["token"])
+                time.sleep(0.1)
+            try:
+                result = _solve(url, sitekey, background=True, batch=True, **params)
+                if result.get("success"):
+                    _pool_put(key, result["token"])
+            finally:
+                with _request_lock:
+                    _background_active -= 1
         finally:
             with _pool_lock:
                 left = _pool_filling.get(key, 1) - 1
@@ -123,14 +126,16 @@ def _solve(url: str, sitekey: str, proxy: str = "", action: str = "",
            country: str = "", synthetic: bool = False,
            background: bool = False, batch: bool = False) -> dict:
     global _active, _request_active
-    if not background:
+    if background:
+        if not _slots.acquire(blocking=False):
+            return {"success": False, "err": "server busy", "retry": True}
+    else:
         with _request_lock:
             _request_active += 1
-    if not _slots.acquire(timeout=QUEUE_WAIT):
-        if not background:
+        if not _slots.acquire(timeout=QUEUE_WAIT):
             with _request_lock:
                 _request_active -= 1
-        return {"success": False, "err": "server busy", "retry": True}
+            return {"success": False, "err": "server busy", "retry": True}
     with _active_lock:
         _active += 1
     t0 = time.time()
