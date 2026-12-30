@@ -17,8 +17,8 @@ SOLVER = ROOT / "solver" / "challenge"
 MACHINE = os.environ.get("MACHINE", "")
 
 PORT = int(os.environ.get("PORT", 6767))
-BIND = os.environ.get("BIND", "127.0.0.1")
-MAX_ACTIVE = int(os.environ.get("MAX_ACTIVE", 4))
+BIND = os.environ.get("BIND", "0.0.0.0")
+MAX_ACTIVE = int(os.environ.get("MAX_ACTIVE", 8))
 QUEUE_WAIT = float(os.environ.get("QUEUE_WAIT", 30))
 SOLVE_TIMEOUT = 60
 MAX_BATCH = 32

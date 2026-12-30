@@ -80,7 +80,7 @@ curl -s -X POST http://localhost:6767/tokens \
 
 # GET /health
 curl -s http://localhost:6767/health
-# {"ok": true, "active": 0, "maxActive": 16}
+# {"ok": true, "active": 0, "maxActive": 8}
 ```
 
 With `POOL_SIZE` > 0 (default 4), the API keeps up to `POOL_SIZE` pre-minted
@@ -182,9 +182,17 @@ Measured on this repo's Linux x86_64 test box (4 cores, one IP, idle):
 | Widget by sitekey (`--sitekey`, `--json`, single) | 2.8–3.2s |
 | Challenge page (checkbox clicked) | ~3.4s |
 | `POST /tokens` n=8, MAX_ACTIVE=4 | 8.55s total, 8/8 |
+| `POST /tokens` n=16, MAX_ACTIVE=8 (default) | 12.8–13.3s total, 16/16 (~72–75 CPM) |
+| `POST /tokens` n=24, MAX_ACTIVE=8 | 20.2s total, 24/24 (~71 CPM) |
+| `POST /tokens` n=12, MAX_ACTIVE=12 | 11.5–12.6s total, 12/12 (~58 CPM) |
+| 50 tokens via API (12+12+12+12+2), MAX_ACTIVE=12 | 51.58s total, 50/50 (~58.2 CPM) |
 | 50 tokens via API (32 + 18 batches) | 53.12s total, 50/50 |
-| 1-minute sustained API run | 56 tokens in 56.39s = ~59.6 CPM |
+| 1-minute sustained API run (MAX_ACTIVE=4) | 56 tokens in 56.39s = ~59.6 CPM |
 | Pooled `/token` hit | ~1 ms (`time: 0.0`) |
+
+On the 4-vCPU test box, `MAX_ACTIVE=8` gives higher fresh CPM (~72–75) than `12` (~58) because 12 solver processes oversubscribe 4 cores. `12` matches a 6-core/12-thread host.
+
+For maximum fresh CPM set `POOL_SIZE=0` (background refill competes for solver slots); keep `POOL_SIZE=4` when single-request latency matters.
 
 Reference benchmarks, five consecutive runs on an eight-core Apple M3:
 
@@ -246,8 +254,8 @@ and replace `solver/challenge`.
 | Var | Default | Meaning |
 |---|---|---|
 | `PORT` | 6767 | listen port |
-| `BIND` | 127.0.0.1 | set `0.0.0.0` to expose (no auth layer — keep it local or firewall it) |
-| `MAX_ACTIVE` | 4 | concurrent solve cap; ~350–500MB RSS each, so size to free RAM/CPU (raise on larger boxes) |
+| `BIND` | 0.0.0.0 | listen address; set `127.0.0.1` to keep it local-only |
+| `MAX_ACTIVE` | 8 | concurrent solve cap; measured peak ~340MB RSS each (8 concurrent = ~2.7GB total); raise to 12 on 6+ core hosts, drop to 4 on RAM-constrained boxes |
 | `QUEUE_WAIT` | 30 | seconds a request waits for a free solve slot before 429 |
 | `MACHINE` | unset | profile directory passed as `--machine`; unset uses the compiled-in `profiles/mac` |
 | `POOL_SIZE` | 4 | pre-minted single-use tokens kept per parameter key; `0` disables pooling |
