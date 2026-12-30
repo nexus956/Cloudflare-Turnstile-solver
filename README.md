@@ -90,7 +90,9 @@ background solves, paused while request-path solves are active so fresh
 requests keep full CPU). A pooled `/solve`, `/token`, or `/tokens` response returns
 immediately with `time: 0.0`; each token is handed out once and discarded after
 `POOL_TTL` seconds (default 240, below Turnstile's ~300s TTL). Set
-`POOL_SIZE=0` to disable pooling and solve every call fresh.
+`POOL_SIZE=0` to disable pooling and solve every call fresh. API solves use
+the default no-Turbofan V8 flags for higher CPU efficiency under concurrency;
+the CLI launcher keeps Turbofan for lowest single-solve latency.
 
 Optional params:
 

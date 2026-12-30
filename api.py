@@ -246,7 +246,7 @@ class H(BaseHTTPRequestHandler):
                 _pool_refill(key, url, sitekey, params)
                 self._send(200, {"success": True, "token": pooled[0], "time": 0.0})
                 return
-            r = _solve(url, sitekey, timeout=timeout, **params)
+            r = _solve(url, sitekey, timeout=timeout, batch=True, **params)
             if r.get("success"):
                 _pool_refill(key, url, sitekey, params)
             self._send(429 if r.get("retry") else 200, r)
@@ -278,7 +278,7 @@ class H(BaseHTTPRequestHandler):
                 _pool_refill(key, url, sitekey, params)
                 self._send(200, {"success": True, "token": pooled[0], "time": 0.0})
                 return
-            r = _solve(url, sitekey, timeout=timeout, **params)
+            r = _solve(url, sitekey, timeout=timeout, batch=True, **params)
             if r.get("success"):
                 _pool_refill(key, url, sitekey, params)
             self._send(200, r)
@@ -292,7 +292,7 @@ class H(BaseHTTPRequestHandler):
             pooled = _pool_take(key, n_req)
             remaining = n_req - len(pooled)
             futs = [_executor.submit(_solve, url, sitekey, timeout=timeout,
-                                     batch=remaining > 1, **params)
+                                     batch=True, **params)
                     for _ in range(remaining)]
             results = [f.result() for f in futs]
             ok = pooled + [r["token"] for r in results if r.get("success")]
